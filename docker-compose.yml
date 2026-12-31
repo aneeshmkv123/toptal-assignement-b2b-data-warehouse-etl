@@ -1,0 +1,39 @@
+services:
+  b2b_db:
+    build: ./docker/postgres
+    container_name: b2b_db
+    environment:
+      POSTGRES_DB: ${B2B_DB_NAME}
+      POSTGRES_USER: ${B2B_DB_USER}
+      POSTGRES_PASSWORD: ${B2B_DB_PASSWORD}
+    ports:
+      - "${B2B_DB_PORT}:5432"
+    volumes:
+      - b2b_db_data:/var/lib/postgresql/data
+      # runs only the first time the volume is created
+      - ./b2b_database/sql:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${B2B_DB_USER} -d ${B2B_DB_NAME}"]
+      interval: 5s
+      retries: 10
+
+  dwh_db:
+    build: ./docker/postgres
+    container_name: dwh_db
+    environment:
+      POSTGRES_DB: ${DWH_DB_NAME}
+      POSTGRES_USER: ${DWH_DB_USER}
+      POSTGRES_PASSWORD: ${DWH_DB_PASSWORD}
+    ports:
+      - "${DWH_DB_PORT}:5432"
+    volumes:
+      - dwh_db_data:/var/lib/postgresql/data
+      - ./warehouse/sql:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DWH_DB_USER} -d ${DWH_DB_NAME}"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  b2b_db_data:
+  dwh_db_data:

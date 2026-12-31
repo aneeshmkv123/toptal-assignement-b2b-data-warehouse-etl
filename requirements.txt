@@ -1,0 +1,6 @@
+psycopg[binary]==3.3.10
+Faker==40.69.0
+openpyxl==3.1.5
+python-dotenv==1.2.4
+user-agents==2.2.0
+plotly==7.2.0

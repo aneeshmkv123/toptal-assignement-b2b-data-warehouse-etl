@@ -1,0 +1,30 @@
+network,country_code,country_name
+181.0.0.0/14,AR,Argentina
+186.12.0.0/14,AR,Argentina
+190.16.0.0/14,AR,Argentina
+200.45.0.0/16,AR,Argentina
+177.0.0.0/14,BR,Brazil
+179.96.0.0/13,BR,Brazil
+187.0.0.0/14,BR,Brazil
+201.0.0.0/14,BR,Brazil
+190.160.0.0/14,CL,Chile
+200.72.0.0/16,CL,Chile
+181.40.0.0/15,CL,Chile
+167.56.0.0/14,UY,Uruguay
+179.24.0.0/14,UY,Uruguay
+181.120.0.0/14,PY,Paraguay
+190.104.128.0/17,PY,Paraguay
+181.48.0.0/14,CO,Colombia
+190.24.0.0/14,CO,Colombia
+187.128.0.0/12,MX,Mexico
+201.128.0.0/12,MX,Mexico
+23.0.0.0/12,US,United States
+73.0.0.0/10,US,United States
+98.0.0.0/11,US,United States
+66.249.64.0/19,US,United States
+80.24.0.0/14,ES,Spain
+83.32.0.0/13,ES,Spain
+88.0.0.0/14,ES,Spain
+84.128.0.0/10,DE,Germany
+117.192.0.0/10,IN,India
+36.0.0.0/12,CN,China

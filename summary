@@ -1,0 +1,259 @@
+ What the assignment is
+
+  You have to build a working data warehouse plus
+  ETL/ELT pipeline for a B2B e-commerce business, due
+  in 7 days from when you received it. All code must
+  be committed at least 6 hours before your
+  interview. Reviewers will look at three things: how
+  the project is set up, how you solve the problems,
+  and how well you use your tools. A clean,
+  runnable, documented repo counts as much as the
+  data logic.
+
+  1. The three data sources (you generate all of
+  them)
+
+  Source: B2B platform database
+  What it is: A normal transactional (OLTP)
+    database
+  What you must produce: The schema plus a script
+    that fills it with realistic generated data
+  ────────────────────────────────────────
+  Source: Web server logs
+  What it is: Apache "combined" log format
+  What you must produce: A script that writes log
+    files. Only IP, username, time and user-agent
+    matter
+  ────────────────────────────────────────
+  Source: Marketing lead spreadsheet
+  What it is: CSV or XLSX file
+  What you must produce: No columns are given. You
+    have to design it and generate it
+
+  The B2B domain, turned into tables
+
+  - Company: identified by CUIT (Argentina's 11-digit
+    tax ID, whose last digit is a check digit) and a
+    name.
+  - Supplier: "just a different type of company".
+    Model it as one company table with a type column
+    (or a supplier subtype table). It does not need a
+    separate unrelated table.
+  - Product: belongs to a supplier and has a default
+    price.
+  - Catalog / price list: each company sets its own
+    price per product, and can pick products from
+    many suppliers. This is a many-to-many link with
+    a price, so catalog(company_id, product_id,
+    price, valid_from, valid_to).
+  - End customer: identified by document number, full
+    name and date of birth. A company can have many
+    customers, so you need a company–customer link.
+  - Order: placed by a company for one end customer
+    who receives the goods. Use order header plus
+    order lines (product, quantity, unit price taken
+    from that company's catalog).
+  - Missing piece: platform users. The weblog has a
+    username, but the spec never says who logs in.
+    Add a platform_user(username, company_id) table
+    so log lines can be tied to companies. Without
+    it, the reports can't be built.
+
+  2. The three reports (these decide the warehouse
+  design)
+
+  1. Top 5 devices used by B2B clients
+     - Parse user-agent strings into device type,
+       brand/model, OS and browser (the Python
+       user-agents library does this).
+     - "B2B clients" means authenticated log lines
+       (username not -) that match a known platform
+       user.
+     - Decide what you count: distinct users,
+       sessions or requests. Distinct users is the
+       most defensible. Write the choice down.
+  2. Most popular products in the country most users
+     log in from
+     - This report is the hardest and has two steps:
+       a) Look up each IP's country (GeoIP), then
+       find the country with the most distinct
+       logged-in users.
+       b) Rank products in that country by quantity
+       or revenue.
+     - For step (b), you must decide how a sale gets
+       a country. The spec doesn't say. Options:
+       - Give companies or customers an
+         address/country in the source data, or
+       - Assign each company the country its users
+         mostly log in from (based on the weblog).
+     - Pick one and state the assumption in the
+       README.
+     - For GeoIP: MaxMind GeoLite2 needs an account.
+       A simpler approach that is fully reproducible:
+       the log generator picks IPs from a fixed
+       per-country list of IP ranges, and the same
+       range table is loaded into the warehouse as
+       the lookup.
+  3. Monthly sales for the last year
+     - Sum order revenue (and order count) by month
+       for the last 12 months.
+     - Use a date dimension so months with no sales
+       still show as 0.
+     - Generated orders must cover more than 12
+       months back from today.
+
+  The marketing leads feed no report. They still have
+  to be loaded. They are a good place to show error
+  handling and matching to companies by CUIT.
+
+  3. Warehouse design (recommended: a relational star
+  schema)
+
+  - Dimensions: dim_date, dim_company (SCD Type 2 is
+    optional, but a nice touch), dim_supplier,
+    dim_product, dim_customer, dim_device, dim_geo
+    (country), dim_user, dim_lead
+  - Facts:
+    - fact_sales: one row per order line (date,
+      company, customer, product, supplier, quantity,
+      unit price, amount)
+    - fact_web_activity: one row per log line, or
+      rolled up per user, day, device and country
+    - fact_lead (optional)
+  - Reporting views: rpt_top_devices,
+    rpt_top_products_top_country, rpt_monthly_sales.
+    These are the "readable format for reporting" the
+    spec asks for.
+  - Use separate layers: staging (raw) → core
+    (cleaned) → mart (star schema and views). This
+    shows ELT best practice.
+
+  4. What the ETL must do, and how to prove each
+  point
+
+  Requirement: Handle large data
+  How to implement it: Stream and chunk the input,
+    bulk-load (Postgres COPY), and do set-based SQL
+    transforms. Polars or DuckDB are good for
+    parsing logs.
+  How to prove it: Generate millions of log lines
+    and over 1M order lines; record how long it
+    takes and how many rows it processes
+  ────────────────────────────────────────
+  Requirement: Restartable
+  How to implement it: Each job is split into steps
+    with a status. A rerun skips finished steps and
+    resumes the failed one from its checkpoint
+    (file offset or batch number). Loads are
+    idempotent (upsert/MERGE, or delete then insert
+    per batch).
+  How to prove it: Add a --fail-at <step> flag,
+    rerun, and show that no rows are duplicated
+  ────────────────────────────────────────
+  Requirement: Initial load
+  How to implement it: A full mode that builds
+    everything from scratch. Incremental mode based
+    on a high-water mark is a bonus.
+  How to prove it: etl run --mode full
+  ────────────────────────────────────────
+  Requirement: Bad data
+  How to implement it: Validate rows. Send failures
+    to reject_* tables with the reason, raw record
+    and run ID. Never let the whole load fail
+    because of one bad row.
+  How to prove it: Generators deliberately inject
+    bad rows: malformed log lines, invalid IPs or
+    dates, invalid CUIT check digits, negative
+    quantities, orders pointing to missing records,
+    duplicate leads, empty fields
+  ────────────────────────────────────────
+  Requirement: Track run metadata
+  How to implement it: Tables etl_run and
+    etl_step_run: start time, end time, status
+    (RUNNING / FAILED / SUCCESS), rows read /
+    written / rejected, error message
+  How to prove it: Query these tables after a
+    failed run followed by a successful one
+  ────────────────────────────────────────
+  Requirement: Readable output
+  How to implement it: Star schema plus report
+    views with friendly column names
+  How to prove it: Report SQL and its output in the
+    README
+
+  5. Recommended stack (simple and easy for reviewers
+  to run)
+
+  - Docker Compose with Postgres for the source
+    database and Postgres for the warehouse (or one
+    instance with separate databases). Optionally add
+    pgAdmin or Metabase to show the reports.
+  - Python 3.11+: Faker for data generation,
+    SQLAlchemy or psycopg for database access, Polars
+    or pandas, user-agents for device parsing, click
+    or typer for the command line.
+  - Orchestration: a hand-written Python command line
+    with its own step-state table is enough and
+    shows more skill. Airflow, Prefect or Dagster is
+    an optional extra.
+  - Tests: pytest for the parsers, validators (CUIT
+    check digit, log-line regex) and one idempotency
+    test.
+  - Repo quality: README covering architecture,
+    assumptions and how to run; an architecture
+    diagram; .env.example; a Makefile or one-command
+    run; ruff/black; a clear folder layout
+    (generators/, etl/, sql/, reports/, tests/).
+
+  6. Ambiguities to settle and document as
+  assumptions
+
+  1. Who the weblog usernames are: platform users
+     linked to companies.
+  2. Columns of the marketing spreadsheet.
+  3. How a sale gets a country (report 2).
+  4. What "device" means (device type or brand/model)
+     and what "popular" counts (distinct users or
+     hits).
+  5. Whether "last year" means the last 12 months or
+     the previous calendar year.
+  6. Whether end customers are shared between
+     companies or belong to one.
+  7. Whether catalog prices change over time (affects
+     which unit price an order uses).
+
+  7. Suggested 7-day plan
+
+  1. Day 1: Repo skeleton, Docker Compose, source
+     schema, warehouse schema, metadata tables.
+  2. Day 2: Data generators for the B2B database,
+     weblog and leads, with linked keys and injected
+     bad data.
+  3. Days 3–4: ETL extract and staging, validation
+     and reject tables, transforms into the star
+     schema, step checkpoints and restart logic.
+  4. Day 5: Report views, run at full data volume,
+     performance tuning (indexes, bulk loading).
+  5. Day 6: Tests, failure/restart demo, README,
+     diagram.
+  6. Day 7: Buffer, clean-up, final commit. Commit
+     early and often; never later than 6 hours before
+     the interview.
+
+  Bottom line: the core job is to generate three
+  linked data sources and build a restartable,
+  logged, error-tolerant ETL into a star schema that
+  answers three specific reports. Report 2 is where
+  your reasoning will be judged most, because it
+  requires linking log users to companies and
+  assigning sales a country. State your assumptions
+  clearly.
+
+
+
+ Useful commands:
+  - docker compose up -d starts the database.
+  - docker compose down stops it.
+  - docker compose down -v deletes it so it can be
+    rebuilt from the SQL files.
+
